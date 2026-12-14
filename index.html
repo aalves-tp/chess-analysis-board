@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chess Analysis Board</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>♟️</text></svg>">
+<meta name="apple-mobile-web-app-title" content="Analysis Board">
+<meta name="claude:search" content="A chess analysis board where you move either color freely with legal piece movement. Flip the board to play from the white or black side, undo moves, and reset.">
+<style>
+:root{--bg:#e9eee9;--ink:#16261f;--light:#e8dfc6;--dark:#4f7a65;--frame:#22392f;--mark:#f2c14e;--btn:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121a17;--ink:#e6ede8;--btn:#22302a}}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px 12px;display:flex;flex-direction:column;gap:12px}
+#stick{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding:6px 0;display:flex;flex-direction:column;gap:6px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+h1{font:600 1.4rem Georgia,serif}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button{flex:1;min-height:44px;font:inherit;color:var(--ink);background:var(--btn);border:2px solid var(--frame);border-radius:8px;cursor:pointer}
+button[aria-pressed=true]{background:var(--frame);color:#fff}
+button:disabled{opacity:.4}
+button:focus-visible{outline:3px solid var(--mark)}
+#board{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;width:100%;border:6px solid var(--frame);border-radius:4px;container-type:inline-size;touch-action:none;user-select:none;-webkit-user-select:none}
+.sq{position:relative;flex:none;min-height:0;border:0;border-radius:0;background:var(--light);display:grid;place-items:center;overflow:hidden}
+.sq.d{background:var(--dark)}
+.sq.last{box-shadow:inset 0 0 0 100px #f2c14e55}
+.sq.sel{box-shadow:inset 0 0 0 100px #f2c14eaa}
+.sq.check{background:#c8503f}
+.p{font:10cqw/1 "Segoe UI Symbol","Noto Sans Symbols2",serif;pointer-events:none}
+.p.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 1px #000}
+.p.b{color:#141414;text-shadow:0 0 2px #fff8}
+.to::after{content:"";position:absolute;width:28%;height:28%;border-radius:50%;background:#0006;pointer-events:none}
+.to.cap::after{width:88%;height:88%;background:none;border:4px solid #0006}
+.c{position:absolute;font-size:2.6cqw;font-weight:700;color:var(--frame);pointer-events:none}
+.d .c{color:#fff}
+.r{top:1px;left:3px}.f{bottom:0;right:3px}
+#promo[hidden]{display:none}
+#promo button{font-size:2rem}
+.wrap{position:relative;width:100%;max-width:max(240px,calc(100vh - 260px));margin:0 auto}
+#ov{position:absolute;left:6px;top:6px;width:calc(100% - 12px);height:calc(100% - 12px);pointer-events:none}
+textarea{width:100%;font:inherit;padding:8px;margin:6px 0;color:var(--ink);background:var(--btn);border:2px solid var(--frame);border-radius:8px}
+summary{min-height:44px;cursor:pointer;font-weight:600}
+details button{width:100%}
+#note{white-space:pre-line;height:5.6em;overflow-y:auto}
+#note:empty{display:none}
+#list h2{font:600 1rem Georgia,serif;margin:14px 0 4px}
+#list button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:6px}
+#list button[aria-current=true]{background:#8884}
+.mini{display:grid;grid-template-columns:repeat(8,9px);grid-auto-rows:9px;flex:none}
+.mini i{font:8px/9px serif;font-style:normal;text-align:center;background:var(--light);color:#000}
+.mini i.d{background:var(--dark)}
+.mini i.w{color:#fff;text-shadow:0 0 1px #000,0 0 1px #000}
+.ts{color:#1a73e8;font-weight:700;background:#1a73e822;border-radius:4px;padding:0 5px}
+:root{--bg:#3d7a78;--ink:#111;--btn:#cfccc4;--face:#cfccc4;--light:#efe6c8;--dark:#5b7f4f;--frame:#6b4226;--field:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#142f31;--ink:#eee;--btn:#45474a;--face:#35373a;--field:#1d1e20}.ts{color:#8ab4f8}}
+body{font-family:Tahoma,Verdana,sans-serif;font-size:15px}
+h1{font:700 1rem Tahoma,Verdana,sans-serif;color:#fff;background:linear-gradient(90deg,#14285a,#2f8f9d);padding:8px 10px;border:2px solid;border-color:#fff #333 #333 #fff}
+button:not(.sq),#list button{border-radius:0}
+button:not(.sq){background:var(--btn);border:2px solid;border-color:#fff #333 #333 #fff}
+button:not(.sq):active,button[aria-pressed=true]:not(.sq){border-color:#333 #fff #fff #333;background:var(--frame);color:#fff}
+#stick{background:var(--face);padding:8px;border:2px solid;border-color:#fff #333 #333 #fff}
+#board{border-radius:0;border-width:6px;border-style:ridge;border-color:#8a5a36}
+#msg,#note,textarea{background:var(--field);color:var(--ink);border:2px solid;border-color:#555 #eee #eee #555;border-radius:0;padding:6px 8px}
+#list,#feed{background:var(--face);border:2px solid;border-color:#fff #333 #333 #fff;padding:6px}
+#list:empty{display:none}
+#list h2{font:700 .9rem Tahoma,Verdana,sans-serif;color:#fff;background:#14285a;padding:6px 8px}
+#list button[aria-current=true]{background:#2f8f9d55}
+</style></head><body>
+<main>
+<h1>Analysis board</h1>
+<div class="row" role="group" aria-label="Your color">
+<button id="sw" aria-pressed="true">I’m White</button>
+<button id="sb" aria-pressed="false">I’m Black</button></div>
+<div id="stick">
+<div class="wrap"><div id="board"></div><svg id="ov" viewBox="0 0 8 8"></svg></div>
+<div id="promo" class="row" hidden></div>
+<div class="row"><button id="prev">‹ Previous move</button><button id="next">Next move ›</button></div>
+<p id="note"></p>
+</div>
+<p id="msg" aria-live="polite"></p>
+<div class="row"><button id="undo">Undo</button><button id="reset">Reset board</button></div>
+<div id="list"></div>
+<details id="feed" open><summary>Add coach analysis</summary>
+<textarea id="text" rows="6" aria-label="Coach analysis" placeholder="Paste your coach’s analysis"></textarea>
+<textarea id="pgn" rows="3" aria-label="Full game PGN" placeholder="Paste the full game (PGN) for exact positions"></textarea>
+<button id="load">Show on board</button></details>
+</main>
+<script>
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'},V='\uFE0E';
+const N={k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'};
+const $=id=>document.getElementById(id);
+let S,hist=[],sel=null,side='w',pending=null;
+// index 0 = a8, 63 = h1
+function start(){
+  const b=Array(64).fill(null),back='rnbqkbnr';
+  for(let i=0;i<8;i++){b[i]='b'+back[i];b[8+i]='bp';b[48+i]='wp';b[56+i]='w'+back[i]}
+  return {b,castle:{wk:1,wq:1,bk:1,bq:1},ep:null,last:[]};
+}
+const on=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
+const DIAG=[[1,1],[1,-1],[-1,1],[-1,-1]],LINE=[[1,0],[-1,0],[0,1],[0,-1]];
+const JUMP=[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]];
+function attacked(b,t,by){
+  const r=t>>3,c=t%8;
+  const is=(y,x,types)=>on(y,x)&&b[y*8+x]&&b[y*8+x][0]==by&&types.includes(b[y*8+x][1]);
+  const pr=r+(by=='w'?1:-1);
+  if(is(pr,c-1,'p')||is(pr,c+1,'p'))return true;
+  if(JUMP.some(([y,x])=>is(r+y,c+x,'n')))return true;
+  if([...DIAG,...LINE].some(([y,x])=>is(r+y,c+x,'k')))return true;
+  const ray=(dirs,types)=>dirs.some(([y,x])=>{
+    for(let i=r+y,j=c+x;on(i,j);i+=y,j+=x)if(b[i*8+j])return is(i,j,types);
+    return false});
+  return ray(DIAG,'bq')||ray(LINE,'rq');
+}
+const inCheck=(b,col)=>{const k=b.indexOf(col+'k');return k>=0&&attacked(b,k,col=='w'?'b':'w')};
+function pseudo(f){
+  const b=S.b,[col,t]=b[f],r=f>>3,c=f%8,out=[];
+  const add=(y,x)=>{if(!on(y,x))return false;const q=b[y*8+x];if(!q||q[0]!=col&&q[1]!='k')out.push(y*8+x);return !q};
+  if(t=='p'){
+    const d=col=='w'?-1:1,y=r+d;
+    if(on(y,c)&&!b[y*8+c]){out.push(y*8+c);if(r==(col=='w'?6:1)&&!b[(y+d)*8+c])out.push((y+d)*8+c)}
+    for(const x of[c-1,c+1])if(on(y,x)){const i=y*8+x,q=b[i];
+      if(q?q[0]!=col&&q[1]!='k':S.ep&&S.ep.sq==i&&S.ep.by!=col)out.push(i)}
+  }else if(t=='n')JUMP.forEach(([y,x])=>add(r+y,c+x));
+  else if(t=='k'){
+    [...DIAG,...LINE].forEach(([y,x])=>add(r+y,c+x));
+    const h=col=='w'?56:0,e=col=='w'?'b':'w';
+    const safe=a=>a.every(i=>!attacked(b,i,e));
+    if(f==h+4){
+      if(S.castle[col+'k']&&b[h+7]==col+'r'&&!b[h+5]&&!b[h+6]&&safe([h+4,h+5,h+6]))out.push(h+6);
+      if(S.castle[col+'q']&&b[h]==col+'r'&&!b[h+1]&&!b[h+2]&&!b[h+3]&&safe([h+4,h+3,h+2]))out.push(h+2);
+    }
+  }else{
+    const dirs=t=='b'?DIAG:t=='r'?LINE:[...DIAG,...LINE];
+    dirs.forEach(([y,x])=>{for(let i=1;add(r+y*i,c+x*i);i++);});
+  }
+  return out;
+}
+function apply(s,f,t,promo){
+  const b=[...s.b],p=b[f],[col,type]=p,castle={...s.castle};let ep=null;
+  if(type=='p'&&s.ep&&t==s.ep.sq&&s.ep.by!=col&&!b[t])b[t+(col=='w'?8:-8)]=null;
+  b[t]=promo?col+promo:p;b[f]=null;
+  if(type=='k'&&Math.abs(t-f)==2){const rf=t>f?f+3:f-4,rt=(f+t)/2;b[rt]=b[rf];b[rf]=null}
+  if(type=='p'&&Math.abs(t-f)==16)ep={sq:(f+t)/2,by:col};
+  if(type=='k')castle[col+'k']=castle[col+'q']=0;
+  for(const[i,k]of[[63,'wk'],[56,'wq'],[7,'bk'],[0,'bq']])if(f==i||t==i)castle[k]=0;
+  return {b,castle,ep,last:[f,t]};
+}
+const legal=f=>pseudo(f).filter(t=>!inCheck(apply(S,f,t).b,S.b[f][0]));
+function commit(f,t,promo){hist.push(S);S=apply(S,f,t,promo);sel=null;draw()}
+function tryMove(f,t){
+  if(!legal(f).includes(t))return false;
+  const p=S.b[f];
+  if(p[1]=='p'&&(t<8||t>55)){
+    pending=[f,t];const box=$('promo');box.innerHTML='';box.hidden=false;
+    for(const k of'qrbn'){const x=document.createElement('button');x.textContent=G[k]+V;x.setAttribute('aria-label','Promote to '+N[k]);
+      x.onclick=()=>{box.hidden=true;pending=null;commit(f,t,k)};box.append(x)}
+    $('msg').textContent='Choose a piece to promote to.';
+  }else commit(f,t);
+  return true;
+}
+function cancel(){pending=null;$('promo').hidden=true}
+function draw(){
+  const el=$('board'),targets=sel==null?[]:legal(sel);el.innerHTML='';
+  for(let v=0;v<64;v++){
+    const i=side=='w'?v:63-v,r=i>>3,c=i%8,p=S.b[i],d=document.createElement('button');
+    d.className='sq'+((r+c)%2?' d':'')+(S.last.includes(i)?' last':'')+(sel==i?' sel':'')+
+      (targets.includes(i)?' to'+(p?' cap':''):'')+(p&&p[1]=='k'&&inCheck(S.b,p[0])?' check':'');
+    d.dataset.i=i;
+    d.setAttribute('aria-label','abcdefgh'[c]+(8-r)+(p?' '+(p[0]=='w'?'white ':'black ')+N[p[1]]:''));
+    if(p)d.innerHTML=`<span class="p ${p[0]}">${G[p[1]]+V}</span>`;
+    if(v%8==0)d.innerHTML+=`<span class="c r">${8-r}</span>`;
+    if(v>55)d.innerHTML+=`<span class="c f">${'abcdefgh'[c]}</span>`;
+    d.onclick=e=>{if(e.detail==0)press(i)};
+    el.append(d);
+  }
+  const chk=['w','b'].filter(k=>inCheck(S.b,k));
+  $('msg').textContent=chk.length?(chk[0]=='w'?'White':'Black')+' is in check.':'Tap or drag any piece, either color.';
+  $('undo').disabled=!hist.length;
+  extras();
+}
+function press(i){
+  if(pending)return;
+  if(sel!=null&&sel!=i&&tryMove(sel,i))return;
+  sel=S.b[i]&&sel!=i?i:null;draw();
+}
+let down=null;
+const at=e=>{const s=document.elementFromPoint(e.clientX,e.clientY)?.closest('.sq');return s?+s.dataset.i:null};
+$('board').onpointerdown=e=>{if(e.target.hasPointerCapture?.(e.pointerId))e.target.releasePointerCapture(e.pointerId);down=at(e);if(down!=null)press(down)};
+$('board').onpointerup=e=>{const t=at(e);if(!pending&&sel!=null&&sel==down&&t!=null&&t!=down)tryMove(sel,t);down=null};
+function setSide(s){side=s;$('sw').setAttribute('aria-pressed',s=='w');$('sb').setAttribute('aria-pressed',s=='b');draw()}
+$('sw').onclick=()=>setSide('w');$('sb').onclick=()=>setSide('b');
+$('undo').onclick=()=>{cancel();if(hist.length)S=hist.pop();sel=null;draw()};
+$('reset').onclick=()=>{cancel();hist.push(S);S=start();sel=null;draw()};
+let chapters=[],states={},plies=[],view=null,active=-1;
+const SAN='(?:O-O-O|O-O|0-0-0|0-0|\\b[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?';
+const plyOf=(n,d)=>(n-1)*2+(d=='.'?0:1);
+function sequence(text){
+  const re=new RegExp('(\\d+)\\s*(\\.\\.\\.|…|\\.)|('+SAN+')','g'),out=[];let p=null;
+  for(const m of text.matchAll(re)){if(m[1])p=plyOf(+m[1],m[2]);else if(p!=null)out.push({ply:p++,san:m[3]})}
+  return out;
+}
+const refs=text=>[...text.matchAll(new RegExp('(\\d+)(\\.\\.\\.|…|\\.)\\s*('+SAN+')','g'))].map(m=>({ply:plyOf(+m[1],m[2]),san:m[3]}));
+function parse(text){
+  const out=[];let phase='Analysis';
+  for(let line of text.split('\n')){
+    line=line.trim().replace(/^[•*\-]\s*/,'');
+    if(/^Phase\s+\d+|Areas? to Polish/i.test(line)){phase=line;continue}
+    let m=line.match(/^\d+\.\s*Move\s+\d+\s*\(([^)]+)\)[^:]*:\s*(.*)$/i);
+    if(m){const mv=sequence(m[1]);if(mv.length)out.push({phase,head:m[1],tag:'To polish',text:m[2],mv,polish:true});continue}
+    m=line.match(/^(\d+\s*(?:\.|…)[^:]*):\s*([^.]+)\.\s*(.*)$/);
+    if(m){const mv=sequence(m[1]);if(mv.length)out.push({phase,head:m[1],tag:m[2],text:m[3],mv})}
+  }
+  return out;
+}
+function resolve(s,san,col){
+  const old=S;S=s;
+  let f=null,t,promo,type='p',exact=true;
+  const c=san.replace(/[+#]/g,'').replace(/0/g,'O');
+  if(c[0]=='O'){type='k';f=col=='w'?60:4;t=f+(c=='O-O'?2:-2);exact=s.b[f]==col+'k'&&pseudo(f).includes(t)}
+  else{
+    const m=c.match(/^([KQRBN])?([a-h])?([1-8])?x?([a-h])([1-8])(?:=([QRBN]))?$/);
+    if(m[1])type=m[1].toLowerCase();
+    t=(8-m[5])*8+'abcdefgh'.indexOf(m[4]);promo=m[6]&&m[6].toLowerCase();
+    const file=m[2]||(type=='p'?m[4]:null);
+    const own=[...Array(64).keys()].filter(i=>s.b[i]==col+type);
+    const fits=own.filter(i=>(!file||'abcdefgh'[i%8]==file)&&(!m[3]||8-(i>>3)==m[3]));
+    const ok=fits.filter(i=>pseudo(i).includes(t));
+    f=ok.find(i=>legal(i).includes(t))??ok[0];
+    if(f==null){exact=false;const dist=i=>Math.abs((i>>3)-(t>>3))+Math.abs(i%8-t%8);f=(fits.length?fits:own).sort((a,b)=>dist(a)-dist(b))[0]??null}
+  }
+  S=old;
+  let n;
+  if(f==null||s.b[f]==null){const b=[...s.b];b[t]=col+type;n={...s,b,ep:null,last:[t]}}
+  else n=apply(s,f,t,promo);
+  return {s:n,before:s,from:f,to:t,exact};
+}
+function load(){
+  const found=parse($('text').value);
+  if(!found.length){$('note').textContent='No moves found. Paste lines like “1. e4 c5: Develop. Your note.”';return}
+  const game={},fill=a=>a.forEach(m=>{if(!(m.ply in game))game[m.ply]=m.san});
+  fill(sequence($('pgn').value.replace(/\{[^}]*\}|\[[^\]]*\]|\([^)]*\)/g,' ')));
+  found.forEach(x=>fill(x.mv));
+  found.filter(x=>!x.polish).forEach(x=>fill(refs(x.text)));
+  found.forEach(x=>fill(refs(x.text)));
+  chapters=found;states={};plies=Object.keys(game).map(Number).sort((a,b)=>a-b);
+  let s=start(),sure=true,prev=-1;
+  for(const p of plies){
+    const r=resolve(s,game[p],p%2?'b':'w');
+    sure=sure&&r.exact&&p==prev+1;prev=p;
+    states[p]={...r,san:game[p],sure};s=r.s;
+  }
+  $('feed').open=false;
+  try{localStorage.setItem('coach',JSON.stringify([$('text').value,$('pgn').value]))}catch(e){}
+  go(chapters[0].mv[0].ply,0);
+}
+function go(p,i){
+  if(i==null){i=-1;chapters.forEach((c,k)=>{if(!c.polish&&c.mv[0].ply<=p)i=k})}
+  cancel();active=i;view={...states[p],ply:p};S=view.s;hist=[];sel=null;draw();
+}
+function extras(){
+  const at=v=>{const k=side=='w'?v:63-v;return [k%8+.5,(k>>3)+.5]};
+  let svg='';
+  const arrow=(a,b,color,w,dash)=>{
+    const[x,y]=at(a),[X,Y]=at(b),g=Math.atan2(Y-y,X-x),h=w*2.5;
+    const px=X-Math.cos(g)*h,py=Y-Math.sin(g)*h,sx=Math.sin(g)*h*.7,sy=-Math.cos(g)*h*.7;
+    svg+=`<g opacity=".8"><path d="M${x} ${y}L${px} ${py}" stroke="${color}" stroke-width="${w}" ${dash?'stroke-dasharray=".2 .12"':''}/><path d="M${X} ${Y}L${px+sx} ${py+sy}L${px-sx} ${py-sy}Z" fill="${color}"/></g>`;
+  };
+  const c=chapters[active],here=view&&S===view.s;
+  if(here){
+    const {from,to,before,ply}=view,col=ply%2?'b':'w',foe=col=='w'?'b':'w',tag=c?c.tag:'';
+    const main=/^attack/i.test(tag)?'#d93025':/^defend/i.test(tag)?'#1a73e8':'#188038';
+    if(from!=null)arrow(from,to,main,.18);
+    const old=S;
+    if(/attack/i.test(tag)&&S.b[to]){
+      pseudo(to).filter(t=>S.b[t]).forEach(t=>arrow(to,t,'#d93025',.08,true));
+      if(inCheck(S.b,foe))arrow(to,S.b.indexOf(foe+'k'),'#d93025',.08,true);
+    }
+    if(/defend/i.test(tag)){
+      const b=[...old.b];b[to]=foe+'p';S={...old,b};
+      b.forEach((p,i)=>{if(p&&p[0]==col&&i!=to&&pseudo(i).includes(to))arrow(i,to,'#1a73e8',.08,true)});
+      S=old;
+    }
+    if(c&&c.mv[0].ply==ply){
+      refs(c.text).filter(m=>c.polish&&states[m.ply]&&states[m.ply].san!=m.san).forEach(m=>{
+        const r=resolve(states[m.ply].before,m.san,m.ply%2?'b':'w');if(r.from!=null)arrow(r.from,r.to,'#8e24aa',.14,true)});
+    }
+    if(c){
+      const bare=c.text.replace(new RegExp('\\d+(\\.\\.\\.|…|\\.)\\s*'+SAN,'g'),'');
+      (bare.match(/\b[a-h][1-8]\b/g)||[]).forEach(q=>{const[x,y]=at((8-q[1])*8+'abcdefgh'.indexOf(q[0]));svg+=`<circle cx="${x}" cy="${y}" r=".45" fill="none" stroke="#e8710a" stroke-width=".09"/>`});
+    }
+  }
+  $('ov').innerHTML=svg;
+  const k=view?plies.indexOf(view.ply):-1;
+  $('prev').disabled=k<1;$('next').disabled=k<0||k==plies.length-1;
+  if(!view)return;
+  const num=p=>(Math.floor(p/2)+1)+(p%2?'…':'.');
+  $('note').textContent=(here?num(view.ply)+' '+view.san:'Exploring on your own. Tap a chapter to return.')+(view.sure?'':' (approximate position: add the PGN)')+(c?'\n'+c.tag+': '+c.text:'');
+  const list=$('list');list.innerHTML='';let phase='';
+  chapters.forEach((ch,i)=>{
+    if(ch.phase!=phase){phase=ch.phase;const h=document.createElement('h2');h.textContent=phase;list.append(h)}
+    const p=ch.mv[0].ply,btn=document.createElement('button');
+    btn.setAttribute('aria-current',i==active);
+    let mini='';for(let v=0;v<64;v++){const q=side=='w'?v:63-v,pc=states[p].s.b[q];mini+=`<i class="${((q>>3)+q%8)%2?'d':''} ${pc?pc[0]:''}">${pc?G[pc[1]]+V:''}</i>`}
+    btn.innerHTML=`<span class="mini">${mini}</span><span><span></span><br><span class="ts">${num(p)}</span></span>`;
+    btn.lastChild.firstChild.textContent=ch.tag+' · '+ch.head;
+    btn.onclick=()=>{go(p,i)};
+    list.append(btn);
+  });
+}
+$('load').onclick=load;
+$('prev').onclick=()=>go(plies[plies.indexOf(view.ply)-1]);
+$('next').onclick=()=>go(plies[plies.indexOf(view.ply)+1]);
+S=start();draw();
+try{const v=JSON.parse(localStorage.getItem('coach'));if(v){$('text').value=v[0];$('pgn').value=v[1]}}catch(e){}
+</script>
+</body></html>
