@@ -205,13 +205,21 @@ function sequence(text){
 }
 const refs=text=>[...text.matchAll(new RegExp('(\\d+)(\\.\\.\\.|…|\\.)\\s*('+SAN+')','g'))].map(m=>({ply:plyOf(+m[1],m[2]),san:m[3]}));
 function parse(text){
-  const out=[];let phase='Analysis';
+  const out=[];let phase='Analysis',polish=false,last=null;
   for(let line of text.split('\n')){
-    line=line.trim().replace(/^[•*\-]\s*/,'');
-    if(/^Phase\s+\d+|Areas? to Polish/i.test(line)){phase=line;continue}
-    let m=line.match(/^\d+\.\s*Move\s+\d+\s*\(([^)]+)\)[^:]*:\s*(.*)$/i);
-    if(m){const mv=sequence(m[1]);if(mv.length)out.push({phase,head:m[1],tag:'To polish',text:m[2],mv,polish:true});continue}
-    m=line.match(/^(\d+\s*(?:\.|…)[^:]*):\s*([^.]+)\.\s*(.*)$/);
+    line=line.replace(/\*\*|__|^\s*#+\s*/g,'').trim().replace(/^[\u2022\u25cf\u25aa*\-\u2013]\s*/,'');
+    if(!line)continue;
+    const isPolish=line.length<80&&/(to (polish|improve|work on)|^key areas|areas? (of|for) improvement)/i.test(line)&&!refs(line).length;
+    if(isPolish||/^Phase\s+\d+/i.test(line)){phase=line;polish=isPolish;last=null;continue}
+    const found=refs(line),num=line.match(/\bMoves?\s+(\d+)/i);
+    if(polish||/^(\d+\.\s*)?Move\s+\d+/i.test(line)){
+      if(!found.length&&!num){if(last)last.text+=' '+line;continue}
+      const m=line.match(/^(?:\d+[.)]\s+(?=\D))?([^:]{1,70}):\s*(.*)$/);
+      const head=m?m[1]:num?'Move '+num[1]:found[0].ply/2+1>>0;
+      last={phase,head:String(head),tag:'To polish',text:m?m[2]:line,polish:true,refs:found,num:num?+num[1]:null};
+      out.push(last);continue;
+    }
+    const m=line.match(/^(\d+\s*(?:\.|\u2026)[^:]*):\s*([^.]+)\.\s*(.*)$/);
     if(m){const mv=sequence(m[1]);if(mv.length)out.push({phase,head:m[1],tag:m[2],text:m[3],mv})}
   }
   return out;
@@ -243,10 +251,19 @@ function load(){
   if(!found.length){$('note').textContent='No moves found. Paste lines like “1. e4 c5: Develop. Your note.”';return}
   const game={},fill=a=>a.forEach(m=>{if(!(m.ply in game))game[m.ply]=m.san});
   fill(sequence($('pgn').value.replace(/\{[^}]*\}|\[[^\]]*\]|\([^)]*\)/g,' ')));
-  found.forEach(x=>fill(x.mv));
+  found.filter(x=>!x.polish).forEach(x=>fill(x.mv));
   found.filter(x=>!x.polish).forEach(x=>fill(refs(x.text)));
+  const bare=m=>m.replace(/[+#]/g,'');
+  found.filter(x=>x.polish).forEach(x=>{
+    const c=x.num?x.refs.filter(r=>(r.ply>>1)+1==x.num):x.refs;
+    let p=c.find(r=>game[r.ply]&&bare(game[r.ply])==bare(r.san))?.ply;
+    if(p==null&&c[0]){p=c[0].ply;fill([c[0]])}
+    if(p==null&&x.num){const b=(x.num-1)*2,me=side=='b'?1:0;p=[b+me,b+1-me].find(q=>q in game)}
+    x.mv=p==null?[]:[{ply:p,san:game[p]}];
+  });
   found.forEach(x=>fill(refs(x.text)));
-  chapters=found;states={};plies=Object.keys(game).map(Number).sort((a,b)=>a-b);
+  chapters=found.filter(x=>x.mv.length);const lost=found.length-chapters.length;
+  if(!chapters.length){$('note').textContent='Add the PGN so these moves can be shown.';return}states={};plies=Object.keys(game).map(Number).sort((a,b)=>a-b);
   let s=start(),sure=true,prev=-1;
   for(const p of plies){
     const r=resolve(s,game[p],p%2?'b':'w');
@@ -255,11 +272,22 @@ function load(){
   }
   $('feed').open=false;
   go(chapters[0].mv[0].ply,0);
+  if(lost)$('note').textContent+='\n'+lost+' point(s) not shown: add the full PGN.';
 }
 function go(p,i){
   if(i==null){i=-1;chapters.forEach((c,k)=>{if(!c.polish&&c.mv[0].ply<=p)i=k})}
-  cancel();active=i;view={...states[p],ply:p};S=view.s;hist=[];sel=null;draw();
+  cancel();active=i;view={...states[p],ply:p};S=view.s;hist=[];sel=null;draw();$('note').scrollTop=0;follow();
 }
+function follow(){
+  const b=$('list').querySelector('[aria-current=true]'),st=$('stick');
+  if(b)scrollBy({top:b.getBoundingClientRect().top-st.offsetHeight-(parseFloat(getComputedStyle(st).top)||0)-8,behavior:'smooth'});
+}
+function stops(){
+  const all=plies.map(p=>[p]);chapters.forEach((c,i)=>{if(c.polish)all.push([c.mv[0].ply,i])});
+  const at=chapters[active]?.polish?all.findIndex(x=>x[1]===active):plies.indexOf(view?.ply);
+  return {all,at};
+}
+function step(d){const{all,at}=stops();if(all[at+d])go(...all[at+d])}
 function extras(){
   const at=v=>{const k=side=='w'?v:63-v;return [k%8+.5,(k>>3)+.5]};
   let svg='';
@@ -271,7 +299,7 @@ function extras(){
   const c=chapters[active],here=view&&S===view.s;
   if(here){
     const {from,to,before,ply}=view,col=ply%2?'b':'w',foe=col=='w'?'b':'w',tag=c?c.tag:'';
-    const main=/^attack/i.test(tag)?'#d93025':/^defend/i.test(tag)?'#1a73e8':'#188038';
+    const main=c&&c.polish?'#e8710a':/^attack/i.test(tag)?'#d93025':/^defend/i.test(tag)?'#1a73e8':'#188038';
     if(from!=null)arrow(from,to,main,.18);
     const old=S;
     if(/attack/i.test(tag)&&S.b[to]){
@@ -287,14 +315,21 @@ function extras(){
       refs(c.text).filter(m=>c.polish&&states[m.ply]&&states[m.ply].san!=m.san).forEach(m=>{
         const r=resolve(states[m.ply].before,m.san,m.ply%2?'b':'w');if(r.from!=null)arrow(r.from,r.to,'#8e24aa',.14,true)});
     }
+    if(c&&c.polish){
+      const s0=view.before;
+      (c.text.match(/\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|O-O(?:-O)?)/g)||[]).forEach(m=>{
+        const r=resolve(s0,m,col);if(r.exact&&r.from!=null&&(r.from!=from||r.to!=to))arrow(r.from,r.to,'#8e24aa',.14,true)});
+    }
     if(c){
       const bare=c.text.replace(new RegExp('\\d+(\\.\\.\\.|…|\\.)\\s*'+SAN,'g'),'');
-      (bare.match(/\b[a-h][1-8]\b/g)||[]).forEach(q=>{const[x,y]=at((8-q[1])*8+'abcdefgh'.indexOf(q[0]));svg+=`<circle cx="${x}" cy="${y}" r=".45" fill="none" stroke="#e8710a" stroke-width=".09"/>`});
+      (bare.match(/\b[a-h][1-8]\b/g)||[]).forEach(q=>{const sq=(8-q[1])*8+'abcdefgh'.indexOf(q[0]),[x,y]=at(sq),P=S.b[sq];
+        if(c.polish&&P){const keep=S,b=[...S.b];b[sq]=(P[0]=='w'?'b':'w')+'p';
+          keep.b.forEach((a,i)=>{if(!a||i==sq)return;S={...keep,b:a[0]==P[0]?b:keep.b};if(pseudo(i).includes(sq))arrow(i,sq,a[0]==P[0]?'#1a73e8':'#d93025',.08,true)});S=keep}svg+=`<circle cx="${x}" cy="${y}" r=".45" fill="none" stroke="#e8710a" stroke-width=".09"/>`});
     }
   }
   $('ov').innerHTML=svg;
-  const k=view?plies.indexOf(view.ply):-1;
-  $('prev').disabled=k<1;$('next').disabled=k<0||k==plies.length-1;
+  const{all,at:k}=stops();
+  $('prev').disabled=k<1;$('next').disabled=k<0||k>=all.length-1;
   if(!view)return;
   const num=p=>(Math.floor(p/2)+1)+(p%2?'…':'.');
   $('note').textContent=(here?num(view.ply)+' '+view.san:'Exploring on your own. Tap a chapter to return.')+(view.sure?'':' (approximate position: add the PGN)')+(c?'\n'+c.tag+': '+c.text:'');
@@ -311,8 +346,8 @@ function extras(){
   });
 }
 $('load').onclick=load;
-$('prev').onclick=()=>go(plies[plies.indexOf(view.ply)-1]);
-$('next').onclick=()=>go(plies[plies.indexOf(view.ply)+1]);
+$('prev').onclick=()=>step(-1);
+$('next').onclick=()=>step(1);
 S=start();draw();
 function clearAll(){
   cancel();chapters=[];states={};plies=[];view=null;active=-1;hist=[];sel=null;down=null;S=start();
