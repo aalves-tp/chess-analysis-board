@@ -68,6 +68,7 @@ button:not(.sq):active,button[aria-pressed=true]:not(.sq){border-color:#333 #fff
 *{touch-action:pan-x pan-y}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 textarea{font-size:16px}
+button,button *,summary{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 </style></head><body>
 <main>
 <h1>Analysis board</h1>
@@ -81,11 +82,11 @@ textarea{font-size:16px}
 <p id="note"></p>
 </div>
 <p id="msg" aria-live="polite"></p>
-<div class="row"><button id="undo">Undo</button><button id="reset">Reset board</button></div>
+<div class="row"><button id="undo">Undo</button><button id="reset">Reset board</button><button id="clear">Clear everything</button></div>
 <div id="list"></div>
 <details id="feed" open><summary>Add coach analysis</summary>
-<textarea id="text" rows="6" aria-label="Coach analysis" placeholder="Paste your coach’s analysis"></textarea>
-<textarea id="pgn" rows="3" aria-label="Full game PGN" placeholder="Paste the full game (PGN) for exact positions"></textarea>
+<textarea autocomplete="off" id="text" rows="6" aria-label="Coach analysis" placeholder="Paste your coach’s analysis"></textarea>
+<textarea autocomplete="off" id="pgn" rows="3" aria-label="Full game PGN" placeholder="Paste the full game (PGN) for exact positions"></textarea>
 <button id="load">Show on board</button></details>
 </main>
 <script>
@@ -253,7 +254,6 @@ function load(){
     states[p]={...r,san:game[p],sure};s=r.s;
   }
   $('feed').open=false;
-  try{localStorage.setItem('coach',JSON.stringify([$('text').value,$('pgn').value]))}catch(e){}
   go(chapters[0].mv[0].ply,0);
 }
 function go(p,i){
@@ -314,7 +314,14 @@ $('load').onclick=load;
 $('prev').onclick=()=>go(plies[plies.indexOf(view.ply)-1]);
 $('next').onclick=()=>go(plies[plies.indexOf(view.ply)+1]);
 S=start();draw();
-try{const v=JSON.parse(localStorage.getItem('coach'));if(v){$('text').value=v[0];$('pgn').value=v[1]}}catch(e){}
+function clearAll(){
+  cancel();chapters=[];states={};plies=[];view=null;active=-1;hist=[];sel=null;down=null;S=start();
+  $('text').value=$('pgn').value='';$('note').textContent='';$('list').innerHTML='';$('feed').open=true;
+  setSide('w');window.scrollTo(0,0);
+}
+$('clear').onclick=clearAll;
+try{localStorage.removeItem('coach')}catch(e){}
+addEventListener('pageshow',e=>{$('text').value=$('pgn').value='';if(e.persisted)clearAll()});
 for(const t of['gesturestart','gesturechange','dblclick'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
 document.addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
